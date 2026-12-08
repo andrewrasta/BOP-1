@@ -1,0 +1,40 @@
+project:
+  name: BOP-1
+  package_stem: bop-1-smk37
+  delivery: upstream_pr
+  branch: smk37
+  copyright: "Ported to the M-Vave SMK-37 by andrii.tsyhanok (ra5ta)."
+  identity: keep
+  data_family: BOP1
+  accept_untagged: false
+
+keys:
+  middle_27: fm1
+  outer_10: extend_range
+
+pads:
+  role: white_keys
+  velocity: true
+  colours: screen_palette
+  order: reading
+
+faders:
+  mode: 4_banks
+  pickup: soft_takeover
+  bank_a: [track1_level, track2_level, track3_level, track4_level]
+  bank_b: [macro_1, macro_2, macro_3, macro_4]
+  bank_c: [track1_reverb, track2_reverb, track3_reverb, track4_reverb]
+  bank_d: [track1_delay, track2_delay, track3_delay, track4_delay]
+
+wheels:
+  calibration: self_calibrating
+  pitch_bend_semitones: 2
+  mod_wheel: vibrato_and_cc1
+
+buttons_and_knobs:
+  knobs: fm1_k1_to_k8
+  buttons_14: by_label
+  extra_buttons:
+    knob_bank: menu_home
+    fader_bank: cycle_fader_bank
+    left_right: page_prev_next

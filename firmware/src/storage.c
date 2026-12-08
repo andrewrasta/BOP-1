@@ -47,11 +47,45 @@ static uint32_t st_crc32(const void *p, uint32_t n)   /* zlib CRC-32, 4 bits per
     return ~c;
 }
 
+#if BOARD_SMK37
+/* SMK-37 flash store: ALL 13 BOP-1 objects fit 100% inside FL_DATA (0x9D000..0xB7FFF),
+ * owner tag at 0xAF000. Never touches BTIF/trimdat (0xC0000), USRFLASH (0xC2000), USR (0xF4000) or key_mac (0xFF000). */
+#define ST_OWNER_OFF 0xAF000u
+static uint32_t st_sector(uint32_t obj, uint32_t copy)
+{
+    uint32_t c = copy & 1u;
+    if (obj == OBJ_GLOB)  return 0x9D000u + c * ST_SECTOR;
+    if (obj == OBJ_PANEL) return 0x9F000u + c * ST_SECTOR;
+    if (obj >= OBJ_DATA0) {
+        uint32_t idx = obj - OBJ_DATA0;
+        if (idx < 7u) return 0xA1000u + (idx * 2u + c) * ST_SECTOR;
+        return 0xB0000u + ((idx - 7u) * 2u + c) * ST_SECTOR;
+    }
+    return 0x9D000u + c * ST_SECTOR;
+}
+static void st_owner_check(void)
+{
+    static const uint8_t WANT[16] = {'S','M','K','3','7','D','A','T','A','B','O','P','1',0,0,0};
+    uint8_t got[16];
+    uint32_t i, same = 1;
+    if (st_read(ST_OWNER_OFF, got, 16))
+        return;
+    for (i = 0; i < 16u; i++)
+        same &= (got[i] == WANT[i]);
+    if (same)
+        return;
+    st_erase(0x9D000u); st_erase(0x9E000u);
+    st_erase(0x9F000u); st_erase(0xA0000u);
+    st_erase(ST_OWNER_OFF);
+    st_prog(ST_OWNER_OFF, WANT, 16);
+}
+#else
 static uint32_t st_sector(uint32_t obj, uint32_t copy)  /* flash offset of copy A (0) / B (1) */
 {
     uint32_t base = obj == OBJ_PANEL ? 0xDC000u : obj >= OBJ_DATA0 ? 0x97000u + (obj - OBJ_DATA0) * 0x2000u : 0xFC000u;
     return base + copy * ST_SECTOR;
 }
+#endif
 
 static uint8_t st_buf[ST_PAYLOAD_MAX] __attribute__((aligned(4)));
 

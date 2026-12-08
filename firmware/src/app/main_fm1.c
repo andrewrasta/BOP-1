@@ -453,10 +453,19 @@ static void fm1_main(void)
     uint32_t last_frame = 0;
     {
         uint32_t f = irq_save();
-        flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;   /* the expected 1 MiB part, else RAM only */
+        flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());   /* a known 1 MiB part, else RAM only */
         irq_restore(f);
-        if (flash_ok)
+        if (flash_ok) {
             ota_boot_cleanup();
+#if BOARD_SMK37
+            st_owner_check();
+            {
+                static uint8_t trim[0x22Cu] __attribute__((aligned(4)));
+                if (!st_read(SMK_TRIM_FLASH, trim, sizeof trim))
+                    smk_trim_load(trim);
+            }
+#endif
+        }
     }
     lcd_init();
     palette_set(1);
@@ -485,7 +494,9 @@ static void fm1_main(void)
     en_dbg.boots++;
     en_dbg.max_us = 0;
     fm1_input_init();
+#if !BOARD_SMK37
     fm1_adc_init();
+#endif
     panel_init();
     led_pos_init();
     project_load();                                 /* the first demo when nothing (or another format) is saved */
@@ -502,8 +513,16 @@ static void fm1_main(void)
     fm1_guard_lock_top();
     fm1_irq_enable_all();
     fm1_delay_ms(30);
+#if BOARD_SMK37
+    {
+        uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
+        if ((fm1_in.buttons & both) == both)
+            panel_setup();
+    }
+#else
     if ((fm1_in.buttons & 3u) == 3u)
         panel_setup();                              /* OCT- + OCT+ held at power-on */
+#endif
     fm1_delay_ms(400);
     ui_init();
 
@@ -514,6 +533,29 @@ static void fm1_main(void)
             bootguard.pending = 0;
             bootguard.failed = 0;
         }
+#if BOARD_SMK37
+        {
+            static int32_t smk_vol = 2048;
+            int32_t dv = fm1_enc_take(SMK_ENC_MASTER);
+            (void)knob;
+            if (fm1_in.batt >= 0) batt_raw = (uint32_t)fm1_in.batt;
+            if (dv) {
+                smk_vol = clamp(smk_vol + dv * 128, 0, 4096);
+                master_q12 = (uint32_t)smk_vol;
+            }
+            if (fm1_in.fader[3] >= 0) {
+                static int32_t last_f3 = -1;
+                int32_t f3 = fm1_in.fader[3];
+                if (last_f3 >= 0 && (f3 - last_f3 > 12 || last_f3 - f3 > 12)) {
+                    smk_vol = clamp(f3 * 4, 0, 4096);
+                    master_q12 = (uint32_t)smk_vol;
+                    last_f3 = f3;
+                } else if (last_f3 < 0) {
+                    last_f3 = f3;
+                }
+            }
+        }
+#else
         {
             static uint32_t bt;                     /* the battery divider, once a second (the grown-ups' page) */
             if (fm1_ms - bt > 1000u) {
@@ -532,6 +574,7 @@ static void fm1_main(void)
                 master_q12 = (k10 * k10) >> 8;           /* 0 .. ~4096 */
             }
         }
+#endif
         {   /* OCT- + OCT+ held 5 s: update mode (Felucca's, unchanged) */
             static uint32_t t0, shown;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);

@@ -25,6 +25,40 @@ int32_t plat_enc(int role)
 static volatile uint32_t master_q12 = 2048;
 uint32_t plat_master(void) { return master_q12; }
 
+#if BOARD_SMK37
+static void led_pos_init(void) {}
+static uint8_t glow_on = 1, play_red;
+void plat_glow(int on) { glow_on = (uint8_t)(on != 0); }
+void plat_play_red(int red) { play_red = (uint8_t)(red != 0); }
+static uint32_t dim_btn, dim_keys;
+void plat_leds_dim(uint32_t buttons, uint32_t keys) { dim_btn = buttons; dim_keys = keys; }
+static volatile uint8_t bl_level = 4;
+void plat_backlight(int level) { bl_level = (uint8_t)(level < 0 ? 0 : level > 4 ? 4 : level); }
+static void bl_tick(void)
+{
+    static uint8_t ph;
+    ph = (uint8_t)((ph + 1u) & 3u);
+    (void)bl_level;
+}
+static volatile uint32_t batt_raw;
+uint32_t plat_battery(void) { return batt_raw; }
+void plat_leds(uint32_t buttons, uint32_t keys)
+{
+    uint32_t i;
+    (void)glow_on; (void)play_red; (void)dim_btn;
+    for (i = 0; i < NB; i++)
+        fm1_led_key(panel.btn[i], (int)((buttons >> i) & 1u));
+    /* Colorful RGB pads mirror active & dim keys */
+    for (i = 0; i < 16u; i++) {
+        uint8_t on = (uint8_t)((keys >> i) & 1u);
+        uint8_t dim = (uint8_t)((dim_keys >> i) & 1u);
+        if (on)       padled_set(i, 48, 24, 60);
+        else if (dim) padled_set(i, 10, 8, 16);
+        else          padled_set(i, 2, 2, 4);
+    }
+    padled_flush();
+}
+#else
 /* LEDs: the picture is built off-line and copied one byte per column (Felucca: clearing
  * and relighting would let the 10 kHz scan catch the dark gap and flicker) */
 static uint8_t led_pos[FM1_NKEY];
@@ -60,7 +94,7 @@ static void bl_tick(void)
 {
     static uint8_t ph;
     ph = (uint8_t)((ph + 1u) & 3u);
-    fm1_lcd_backlight(ph < bl_level);
+    (void)bl_level;
 }
 static volatile uint32_t batt_raw;
 uint32_t plat_battery(void) { return batt_raw; }
@@ -87,6 +121,7 @@ void plat_leds(uint32_t buttons, uint32_t keys)
     }
     fm1_led_dim_div = glow_on || dim_btn || dim_keys ? GLOW_DIV : 0u;
 }
+#endif
 
 /* MIDI: Felucca's rings carry 4-byte USB-MIDI event packets, byte 0 = cable / CIN */
 int plat_midi_in(uint32_t *pkt)

@@ -52,6 +52,10 @@ SDK_SHA256 = {
 }
 
 PRODUCT = "FM-1_610"                # package identity; release builds are FM-1_61XXYYZZ (see main)
+BOARD = "fm1"
+BOARD_PREFIX = {"fm1": "FM-1_61", "smk37": "SMK-37 Pro_61"}
+BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
+MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}
 BENCH = False                        # --bench: the development build that takes the heavy test songs over SysEx
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/ui.c)
 
@@ -170,7 +174,7 @@ def ldr_wrap(image):
 def build_loader():
     LDR.mkdir(parents=True, exist_ok=True)
     src = FW / "loader"
-    flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src"]
     tc_all(("cc", "-c", src / "crt0_ldr.S", "-o", LDR / "crt0_ldr.o"),
            ("cc", *flags, "-c", src / "loader.c", "-o", LDR / "loader.o"))
     elf = LDR / "loader.elf"
@@ -199,7 +203,7 @@ def build_loader():
 # ---- app
 
 def build_app():
-    flags = [*CFLAGS, *FPU, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
+    flags = [*CFLAGS, *FPU, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("EN_CDC",):
         v = os.environ.get(flag)    # unset: the default in firmware/src/main.c
         if v in ("0", "1"):
@@ -341,25 +345,34 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, BENCH
+    global PRODUCT, VERSION, BENCH, BOARD, APP_SLOT
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y[.Z]", help="release build: identity FM-1_61XXYYZZ, version string X.Y[.Z]")
+    ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None, help="target board: fm1 or smk37")
+    ap.add_argument("--model", choices=sorted(MODELS), default=None, help="smk37 model: pro, elite, or mke")
     ap.add_argument("--bench", action="store_true", help="a development build that also takes the heavy test songs (SysEx 02)")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
     BENCH = a.bench
-    name = "bop1-bench.fwsc" if BENCH else "bop1.fwsc"
+    BOARD = (a.board or os.environ.get("BOARD") or "fm1").lower().replace("-", "")
+    model = (a.model or os.environ.get("MODEL") or "pro").lower()
+    fm1pkg_make.set_board(BOARD)
+    APP_SLOT = fm1pkg_make.APP_SLOT
+    stem = ("bop1-bench" if BENCH else "bop1") if BOARD == "fm1" else "bop1-smk37"
+    PRODUCT = BOARD_PREFIX[BOARD] + "0"
+    if BOARD == "smk37" and model != "pro":
+        BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], f'-DSMK_MODEL="{MODELS[model]}"']
+        PRODUCT = PRODUCT.replace(MODELS["pro"], MODELS[model])
+        BOARD_PREFIX[BOARD] = BOARD_PREFIX[BOARD].replace(MODELS["pro"], MODELS[model])
+        stem += "-" + model
+    name = f"{stem}.fwsc"
     if a.release:
-        # identity FM-1_61 + major, minor, patch as two digits each (0.1 -> FM-1_61000100): FM-1 is the model
-        # the update tools match on; the number is ours. The hub's catalogue (2026-10-18) gives specific ranges
-        # to others (CTL-1 FM-1_6000..., X0X FM-1_90..., FoMni and FiMba FM-1_800..., Polly FM-1_3..., FuMi-1
-        # FM-1_70...); FM-1_61... is no one's. Digits only after the underscore, as the tools parse it.
         m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{1,2}))?(-[A-Za-z0-9]+)?", a.release)
         if not m:
             raise SystemExit(f"--release {a.release}: use X.Y[.Z][-suffix], up to two digits each")
-        PRODUCT = "FM-1_61%02d%02d%02d" % (int(m[1]), int(m[2]), int(m[3] or 0))
+        PRODUCT = BOARD_PREFIX[BOARD] + "%02d%02d%02d" % (int(m[1]), int(m[2]), int(m[3] or 0))
         VERSION = a.release.upper()
-        name = f"bop1-{a.release}.fwsc"
+        name = f"{stem}-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
